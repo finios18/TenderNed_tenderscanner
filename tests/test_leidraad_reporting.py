@@ -15,6 +15,9 @@ import sys
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
+from publication_platform import external_platform
+from mercell_public import PublicMercellClient, PublicAccessDenied, PublicRequestFailed, tender_id as mercell_tender_id
+from tenpu_public import PublicTenpuClient, QualificationMismatch, procedure_id as tenpu_procedure_id, assessment_package
 
 
 def load_scan_functions():
@@ -28,6 +31,11 @@ def load_scan_functions():
              isinstance(node, ast.FunctionDef) and node.name in functions or
              isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id in names for t in node.targets)]
     namespace = dict(os=os, json=json, csv=csv, time=time, re=re, zipfile=zipfile, ET=ET, BytesIO=io.BytesIO, DAYS_BACK_DEFAULT=1,
+                     external_platform=external_platform,
+                     PublicMercellClient=PublicMercellClient, PublicAccessDenied=PublicAccessDenied,
+                     PublicRequestFailed=PublicRequestFailed, mercell_tender_id=mercell_tender_id,
+                     PublicTenpuClient=PublicTenpuClient, QualificationMismatch=QualificationMismatch,
+                     tenpu_procedure_id=tenpu_procedure_id, assessment_package=assessment_package,
                      OPENAI_MODEL_DEFAULT="test", PDF_PARSE_TIMEOUT_S=60,
                      OPENAI_ANALYSIS_TIMEOUT_S=180,
                      SLOW_STEP_S=2, VERBOSE_STEPS=False, KEYWORDS=["python"], WEB_BASE="https://example.test")
@@ -93,6 +101,23 @@ class LeidraadTests(unittest.TestCase):
         content = client.responses.create.call_args.kwargs["input"][0]["content"]
         self.assertIn("Inhuur data engineer", content[1]["text"])
 
+    def test_ocr_pdf_ai_uses_recognized_text(self):
+        ns = load_scan_functions()
+        ns["build_tender_analysis_prompt"] = Mock(return_value="Beoordeel de leidraad")
+        client = Mock()
+        client.responses.create.return_value = SimpleNamespace(output_text='{"decision": "GO"}')
+        sdk = SimpleNamespace(OpenAI=Mock(return_value=client))
+        with tempfile.TemporaryDirectory() as folder, patch.dict(sys.modules, {"openai": sdk}), \
+                patch.dict(os.environ, {"OPENAI_API_KEY": "test"}):
+            path = Path(folder) / "Leidraad.pdf"
+            path.write_bytes(b"image-only PDF")
+            Path(str(path) + ".ocr.txt").write_text("Inhuur data engineer na OCR", encoding="utf-8")
+            result = ns["analyze_leidraad_with_openai"](str(path), "123", "Titel", "Gemeente", "2026-11-19", [])
+        self.assertEqual(result["status"], "OK")
+        client.files.create.assert_not_called()
+        content = client.responses.create.call_args.kwargs["input"][0]["content"]
+        self.assertIn("Inhuur data engineer na OCR", content[1]["text"])
+
     def test_missing_leidraad_report_and_no_ai_call(self):
         ns = load_scan_functions()
         ns.update(log=Mock(), hr=Mock(), build_tenderned_list_params=Mock(return_value={}),
@@ -141,6 +166,10 @@ class LeidraadTests(unittest.TestCase):
             ("unsupported", "unsupported_document_type"),
             ("no_keywords", "no_content_keyword_match"),
             ("timeout", "pdf_timeout"),
+            ("ocr_fail", "pdf_ocr_failed"),
+            ("ocr_timeout", "pdf_ocr_timeout"),
+            ("no_text", "pdf_no_extractable_text"),
+            ("zip_no_text", "docx_no_extractable_text"),
             ("ai_error", "openai_analysis_failed_or_skipped"),
             ("no_go", "openai_no_go"),
             ("docx", "openai_no_go"),
@@ -158,7 +187,7 @@ class LeidraadTests(unittest.TestCase):
                     doc.update(documentNaam="Tarieven.xlsx", typeDocument={"code": "xlsx"})
                 if scenario == "docx":
                     doc.update(documentNaam="Toelatingsdocument.docx", typeDocument={"code": "docx"})
-                if scenario == "zip_docx":
+                if scenario in {"zip_docx", "zip_no_text"}:
                     doc.update(documentNaam="Stukken.zip", typeDocument={"code": "zip"})
                 if scenario == "al_fallback":
                     doc.update(documentNaam="AL.pdf")
@@ -172,13 +201,16 @@ class LeidraadTests(unittest.TestCase):
                           fetch_detail=Mock(return_value={"aanbestedingNaam": "Test"}),
                           collect_all_cpv=Mock(return_value=cpv), CPV_WHITELIST={"79620000"},
                           fetch_documents=Mock(return_value=documents), download_bytes=Mock(return_value=b"pdf"),
-                          process_document_blob=Mock(return_value=("TIMEOUT" if scenario == "timeout" else "OK",
-                                                                 [] if scenario in {"no_keywords", "timeout"} else ["detachering"])),
+                          process_document_blob=Mock(return_value=("TIMEOUT" if scenario == "timeout" else
+                                                                 "OCR_FAIL" if scenario == "ocr_fail" else
+                                                                 "OCR_TIMEOUT" if scenario == "ocr_timeout" else
+                                                                 "NO_TEXT" if scenario in {"no_text", "zip_no_text"} else "OK",
+                                                                 [] if scenario in {"no_keywords", "timeout", "ocr_fail", "ocr_timeout", "no_text", "zip_no_text"} else ["detachering"])),
                           analyze_leidraad_with_openai=Mock(return_value={"status": "ERROR", "error": "test"} if scenario == "ai_error" else
                                                            {"status": "OK", "analysis": {"decision": "NO_GO"}}),
                           _safe_move_publication_folder=lambda path, *args: path,
                           ams_now=Mock(return_value=Mock(isoformat=Mock(return_value="test"))))
-                if scenario == "zip_docx":
+                if scenario in {"zip_docx", "zip_no_text"}:
                     ns["safe_zip_iter"] = Mock(return_value=[("Stukken/Leidraad.docx", "Leidraad.docx", b"PK-test", True, False)])
                 with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
                     ns["scan_recent"](max_pages=1, download_dir=folder, throttle_s=0, analyze_openai=scenario != "ai_disabled")

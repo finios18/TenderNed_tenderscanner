@@ -118,13 +118,183 @@ dubbele ID's, veranderende aantallen, API-fouten en paginalimieten blokkeren dat
 Een databasefout leidt tot een mislukte run, nooit tot een stateloze terugval.
 Gedeeltelijk opgeslagen publicaties blijven beschikbaar voor de volgende poging.
 
-Document-/AI-fouten, ontbrekende documenten en ontbrekende leidraden blijven als
-retry staan. Herpogingen hebben oplopende wachttijd (1 tot maximaal 24 uur),
+Technische document-/AI-fouten blijven als retry staan. Een succesvol opgehaalde
+lege documentlijst, ontbrekende leidraad en documenten zonder extraheerbare tekst
+worden als overslaanreden gerapporteerd en blokkeren de scan niet. Controleer deze
+gevallen in `overgeslagen_overzicht.json`. PDF's zonder tekstlaag krijgen eerst
+automatisch OCR (Nederlands + Engels). De herkende tekst wordt opgeslagen naast
+de PDF als `<bestandsnaam>.pdf.ocr.txt` en gebruikt voor zoekwoorden en, wanneer
+dit de geselecteerde leidraad is, de AI-beoordeling. Dit werkt ook voor PDF's in ZIP's.
+Alleen als ook OCR geen tekst vindt, blijft handmatige beoordeling nodig.
+Een ontbrekende OCR-engine, mislukte OCR of OCR-time-out is een technische fout
+en blijft in de herhaalwachtrij. Deze gevallen krijgen geen inhoudelijk NO_GO-oordeel.
+Bij gewijzigde metadata/documentlijsten zorgt de fingerprint voor herverwerking
+wanneer de publicatie opnieuw wordt opgehaald.
+Herpogingen voor technische fouten hebben oplopende wachttijd (1 tot maximaal 24 uur),
 zonder vaste maximale pogingentelling. Permanente onleesbaarheid kan dus de
 scanstatus onvolledig houden. Deze publicaties moeten handmatig onderzocht worden.
 Een zuivere CPV-/keyword-afwijzing is afgerond. Geldige GO/MAYBE/NO_GO-beoordelingen
 worden opgeslagen. GO's gaan naar de mailwachtrij, ook als mailen tijdens een
 proef uitstaat; later mailen stuurt die nog niet verstuurde GO's alsnog.
+
+De Actions-workflow installeert Tesseract en de Nederlandse/Engelse taaldata
+automatisch. Bij lokaal gebruik zijn die ook nodig (`tesseract --list-langs`
+moet `nld` en `eng` tonen). Op Linux kan dit met
+`sudo apt-get install tesseract-ocr tesseract-ocr-nld tesseract-ocr-eng`.
+Op Windows wordt ook `C:\Program Files\Tesseract-OCR\tesseract.exe` herkend.
+Met `TESSERACT_CMD` kun je een ander uitvoerbaar bestand kiezen,
+met `TESSDATA_PREFIX` de map met taalmodellen en met `OCR_LANG` andere talen
+(standaard `nld+eng`). Gewone tekstextractie behoudt zijn limiet van 60 seconden;
+OCR heeft maximaal 600 seconden per document en 45 seconden per pagina.
+Alle pagina's moeten slagen voordat de herkende tekst wordt gebruikt.
+
+Externe platforms worden direct uit de TenderNed-detailresponse herkend via
+`urlTsenderNaam`, `urlTsenderWebsite`, `urlDigitaalSysteem` en `isGeimporteerd`.
+Mercell wordt herkend op naam of een Mercell-domein. De database bewaart deze
+oorspronkelijke velden al in de metadata; deze herkenning verandert de fingerprint
+niet en vraagt geen extra API-call. De log bevat `external_platform_detected`.
+`external_publications.json` bevat platform, externe link, titel en documentstatus
+voor de in deze run verwerkte externe publicaties, zowel per publicatie als in
+de hoofdmap van een database-run. Beschikbare TenderNed-documenten worden gewoon
+verwerkt. Bij een lege TenderNed-documentlijst en een Mercell Source-to-Contract
+Today-link probeert de scanner de publieke Mercell-route, zonder account, cookies
+van een gebruiker, API-key, deelname of interesseverklaring. De openbare webapp
+gebruikt de volgende anonieme GET-aanroepen op `https://api.s2c.mercell.com/api/v1`:
+
+- `PublishedTender/GetPublishedTenderDetails?tenderId=...`
+- `PublishedTender/GetPublishedTenderRoundAndRequirementsData?tenderId=...`
+- `DefaultDocument/GetSignedUrlByDocumentId?documentId=...`
+
+Alleen document-ID's uit de openbare lijst worden opgehaald. Tijdelijke
+downloadlinks worden pas bij downloaden aangevraagd en niet opgeslagen of gelogd.
+Oorspronkelijke bijlagen gaan bij gelijke titelprioriteit voor gegenereerde
+vragenlijst-PDF's; verwijderde documenten worden genegeerd. De bestanden volgen
+de gewone PDF/DOCX/ZIP-, OCR-, keyword- en leidraadverwerking.
+
+Een openbare aankondiging of een openbare procedure is op zichzelf geen bewijs
+dat de stukken zonder account beschikbaar zijn: dat wordt gecontroleerd via de
+anonieme documentlijst én de daadwerkelijke documentaanvraag.
+`external_publications.json` en de overslaanrapporten maken het onderscheid:
+
+- `mercell_public_documents`: documentlijst anoniem bereikbaar; bestanden worden verwerkt.
+- `mercell_access_denied`: geen anonieme toegang (401/403, loginverwijzing of een niet meer beschikbare bron); definitief overgeslagen zonder fout of herhaalwachtrij. De HTTP-status en concrete reden staan in het overslaanrapport.
+- `mercell_no_public_documents`: de publieke API geeft geen documenten; overgeslagen zonder fout, zonder te beweren dat de tender besloten is.
+- `external_platform_unsupported`: een ander platform of andere Mercell-route; overgeslagen zonder fout. Toegankelijkheid is niet vastgesteld.
+- `mercell_request_failed`: netwerkstoring, 429/5xx of onbekende response; dit is geen bewijs van besloten toegang en blijft een technische herpoging.
+
+Als een document pas tijdens downloaden ontoegankelijk blijkt, wordt de hele
+publicatie overgeslagen en wordt geen AI-oordeel op basis van een onvolledige
+set gemaakt. De database-log meldt `publication_complete` met `skipped_no_access`;
+de run blijft compleet. Er wordt geen negatieve keyword-match geregistreerd voor
+een lege of ontoegankelijke documentset.
+
+Onderzoek Mercell (4 december 2026): de Source-to-Contract-documentatie bevestigt
+dat de inkoper bepaalt of stukken op de publieke Today-pagina zichtbaar zijn of
+pas na het accepteren van de uitnodiging. Zie de
+[toelichting van Mercell](https://community.mercell.com/ask-and-answer-53/aanbestedingsdocumenten-inzien-van-andere-aanbestedende-diensten-141)
+en [documentexport in Source-to-Contract](https://mercell.atlassian.net/wiki/spaces/MSTC1/pages/196163374066/Viewing+questionnaire+and+downloading+documents).
+Mercell Bidding biedt daarnaast een betaalde
+[Monitoring Profile Results API](https://mercell.atlassian.net/wiki/spaces/MKB/pages/197582323753/API+Integration+Monitoring+Profile+Results)
+voor Business Plus met API-add-on. Deze beschrijving bevestigt XML/JSON-meldingen,
+maar geen algemene documentdownload-API voor alle Nederlandse Source-to-Contract
+tenders. Deze twee producten/API-toegangen mogen niet gelijkgesteld worden.
+Een eerste HTTP-test gaf 403 vanuit de Azure-gateway. Met een gewone browserheader
+werkt de publieke route wel. Live onderzocht op 4 december 2026: van de 31 eerder
+gemelde publicaties zonder TenderNed-documenten verwijzen 19 naar Mercell en 12
+naar Tenpu. Voor alle 19 Mercell-publicaties waren de anonieme documentlijsten
+bereikbaar en is per publicatie één PDF/DOCX-bestand werkelijk gedownload en op
+bestandsformaat gecontroleerd. Voor 450356 (Brokerdienstverlening) is ook de
+volledige scan getest: 18 documentverwijzingen, 16 PDF/DOCX-bestanden verwerkt,
+2 XLSX-bestanden volgens de bestaande typefilter overgeslagen, en het juiste
+DOCX-hoofddocument als leidraad geselecteerd. Deze praktijktest deed geen OpenAI-
+of e-mailaanroepen. Toegangsweigeringen zijn daarnaast offline getest, inclusief
+een weigering halverwege een publicatie en een database-run zonder foutstatus.
+De 12 Tenpu-verwijzingen worden via de aparte publieke Tenpu-adapter hieronder
+verwerkt. De Mercell-koppeling gebruikt de publieke webapp-API, niet de betaalde
+Mercell Bidding-integratie.
+
+### Tenpu: CPV, juiste kwalificatie, keywords en pas daarna AI
+
+De volgorde is strikt: eerst de gewone CPV-whitelist; alleen bij een match
+haalt de code de openbare Tenpu-bronnen op. De koppeling en keywordcontrole
+gebruiken geen AI. Voor een DAS/kwalificatiesysteem wordt de TenderNed-titel
+exact gekoppeld aan één Tenpu-kwalificatie, na normalisatie van hoofdletters,
+spaties en leestekens. Geen of meerdere matches, of geen eenduidige bijbehorende
+vragenlijst, geeft `tenpu_qualification_unmatched`: overslaan zonder AI, foutstatus
+of herhaalwachtrij. Andere kwalificaties blijven buiten de webinhoud en keywordtest;
+expliciet kwalificatiegebonden bijlagen worden op dezelfde scope gefilterd.
+
+De keywordtest doorzoekt de algemene stukken en openbare algemene vragen/eisen,
+aangevuld met uitsluitend de gekoppelde kwalificatie. Zonder keywordmatch volgt
+`no_content_keyword_match`; er wordt geen beoordelingspakket gemaakt of AI aangeroepen.
+Pas na beide filtermatches wordt `tenpu_assessment_package.txt` samengesteld uit
+de gelezen PDF/DOCX-teksten (inclusief eventuele OCR), algemene webinhoud en de
+gekoppelde kwalificatievragen. Dit pakket vervangt voor Tenpu de selectie van
+één bestand op leidraadtitel. Niet ondersteunde bestandstypen worden vermeld als
+ongelezen bronnen. De AI krijgt de oorspronkelijke TenderNed-opdrachtgever,
+titel en deadline, en moet verschillen met de Tenpu-bron benoemen.
+
+`tenpu_public_context.json` bewaart de gebruikte webcontext; `.text.txt`-bestanden
+naast de gedownloade documenten bewaren de gelezen tekst. Algemene metadata,
+vragenlijsten en documentbytes worden binnen één run hergebruikt, ook tussen
+losse publicaties in de database-route. De tijdelijke downloadcache verdwijnt
+na de run en bewaart geen ondertekende URL's. Ontbrekende toegang geeft
+`tenpu_access_denied` en wordt zonder fout overgeslagen. Technische problemen
+blijven technische herpogingen; onvolledig gelezen bronnen blokkeren de AI.
+
+Praktijktest met alle 12 oorspronkelijke Tenpu-publicaties en het HoB-profiel:
+de CPV-filter liet ze door; ICT dienstverlening had een relevante keywordmatch,
+de elf DAS-publicaties niet. Er ontstond dus één beoordelingspakket en elf
+keyword-afwijzingen. OpenAI was expliciet uitgeschakeld (nul aanroepen).
+Slechts twee dossieroverzichten en 15 unieke ondersteunde bestanden werden
+opgehaald, ondanks de elf verwijzingen naar hetzelfde DAS.
+
+### Tenpu: publieke API-routes en downloadmogelijkheden
+
+Op 4 december 2026 live getest, zonder account/API-key of deelnameactie. Tenpu
+[bevestigt openbare toegang tot stukken en Nota's](https://tenpu.eu/voor-leveranciers).
+De webapp gebruikt tRPC op `https://app.tenpu.eu/api/trpc/`:
+
+| Methode | Route | Functie |
+| --- | --- | --- |
+| GET | `public.getProcedureGeneralInformation` | Metadata, beschrijving, percelen en kwalificaties |
+| GET | `public.getPaginatedProcedureDocuments` | Documentlijst met paginering |
+| POST | `public.downloadPublicProcedureFile` | Tijdelijke link voor één document |
+| POST | `public.downloadPublicProcedureFiles` | Document-ZIP, alles of een selectie |
+| GET | `public.getProcedureQuestionnaires` | Algemene en kwalificatiespecifieke vragenlijsten |
+| GET | `public.getProcedureQuestionnaire` | Secties en vraag-ID's |
+| GET | `public.getProcedureQuestion` | Volledige publieke vraag/eis |
+
+IDs zijn strings. GET gebruikt bijvoorbeeld queryparameter
+`input={"json":{"id":"831","page":1,"pageSize":10}}`; POST voor één bestand
+gebruikt `{"json":{"procedureId":"831","fileId":"21289"}}`.
+POST voor een document-ZIP gebruikt `procedureId` en `downloadType: "all"`, of
+`downloadType: "selected"` met `selectedFileIds`. Data staat in `result.data.json`;
+controleer ook `error.json`. De documentlijst bevat `url: null`: vraag een verse
+downloadlink aan via de downloadroute, en download vervolgens de bytes. De geteste
+links verwijzen naar Azure Blob Storage en moeten niet langdurig bewaard worden.
+
+De 12 TenderNed-verwijzingen omvatten twee unieke dossiers:
+
+- 451274 → `open_procedure/831` (ICT dienstverlening, Stichting Prisma Almere):
+  12 bestanden over twee pagina's; alle bestanden, de complete document-ZIP en
+  een ZIP-selectie van leidraad/PvE succesvol anoniem gedownload.
+- 452078 t/m 452088 → `dps/1412` (DAS Inhuur): 4 bestanden; alle bestanden en
+  de complete document-ZIP succesvol anoniem gedownload. Dit ene dossier bevat
+  zes kwalificaties en zeven vragenlijsten (algemeen plus de zes kwalificaties).
+
+Alle 14 PDF's en het DOCX-bestand zijn tekstueel gelezen; de XLSX is op geldig
+bestandsformaat gecontroleerd. Metadata, vragenlijstoverzichten, algemene
+vragenlijsten en een ICT-kwalificatie met een concrete vraag zijn eveneens
+anoniem getest. De aparte volledige dossierexport (`.../export`) toont wel
+een inlogvereiste; die moet niet worden verward met de werkende openbare
+document-ZIP. Bij een toekomstige adapter moeten de oorspronkelijke
+TenderNed-opdrachtgever en relevante kwalificatie behouden blijven, en moeten
+de openbare webeisen naast de bestanden worden meegenomen. Alleen de vier
+algemene DAS-bijlagen beoordelen is onvoldoende voor de elf publicaties.
+
+Onderzoekscripts, ruwe responses, bestanden en de praktijktest staan lokaal onder
+`recent_downloads/tenpu-research/` (genegeerd door Git).
 
 De dagelijkse planning bepaalt het meest recente geplande moment vanaf
 `start_date`, met stappen van `interval_days`. Als dat moment nog niet succesvol

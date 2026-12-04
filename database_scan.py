@@ -14,6 +14,8 @@ from zoneinfo import ZoneInfo
 from go_mail_report import create_mail_report
 from scanner_config import apply_config, load_config
 from scanner_database import DatabaseError, Store, connect_database
+from publication_platform import external_platform
+from tenpu_public import PublicTenpuClient
 
 
 class IncompleteRetrieval(RuntimeError):
@@ -130,6 +132,9 @@ def metadata(scanner, publication_id, item):
     detail = strict_json(scanner, f"{scanner.TNS_BASE}/{publication_id}")
     if not isinstance(detail, dict) or not detail:
         raise IncompleteRetrieval("Onverwachte detailresponse")
+    platform = external_platform(item, detail)
+    if platform:
+        log_event("external_platform_detected", publication_id=str(publication_id), **platform)
     # Rejected CPV publications do not need document lists.
     _, cpv = scanner.collect_all_cpv(item, detail)
     documents = []
@@ -143,8 +148,19 @@ def metadata(scanner, publication_id, item):
 
 def outcome(report):
     reasons = {event["reason"] for event in report["events"]}
+    if reasons & {"mercell_access_denied", "tenpu_access_denied", "tenpu_qualification_unmatched"}:
+        # A partial document set must not produce an assessment or a retry loop.
+        return None, None
     terminal = {"cpv_no_match", "no_content_keyword_match", "unsupported_document_type",
-                "nested_zip_disabled", "openai_no_go", "openai_maybe", "openai_disabled"}
+                "nested_zip_disabled", "openai_no_go", "openai_maybe", "openai_disabled",
+                "no_documents_available", "no_leidraad",
+                "external_documents_required",
+                "mercell_no_public_documents", "external_platform_unsupported",
+                "tenpu_incomplete_documents",
+                "pdf_no_extractable_text", "docx_no_extractable_text"}
+    # An empty, successfully retrieved document list or an unmatched guide title
+    # is a reported skip, not a technical failure that retrying can resolve.
+    # Changed metadata/documents still trigger processing via the fingerprint.
     # Technical failures and incomplete documents win over a negative keyword/CPV result.
     incomplete = reasons - terminal
     if incomplete:
@@ -163,7 +179,7 @@ def outcome(report):
     return None, None
 
 
-def process_one(scanner, config, row, output_dir):
+def process_one(scanner, config, row, output_dir, tenpu_client=None):
     payload = row["payload"]
     settings = config["scan"]
     return scanner.scan_recent(
@@ -172,7 +188,7 @@ def process_one(scanner, config, row, output_dir):
         download_dir=str(output_dir), throttle_s=settings["throttle"],
         zip_max_mb=settings["zip_max_mb"], zip_follow_nested=settings["zip_follow_nested"],
         analyze_openai=settings["analyze_openai"],
-        openai_model=settings.get("openai_model", scanner.OPENAI_MODEL_DEFAULT))
+        openai_model=settings.get("openai_model", scanner.OPENAI_MODEL_DEFAULT), tenpu_client=tenpu_client)
 
 
 def smtp_settings():
@@ -234,7 +250,8 @@ def run_scan(scanner, store, config, output_dir, today, scheduled=False, send_em
         run_id = store.start_run(company_id, start, end, github_url)
         output_dir = Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
-        results, issues = [], []
+        results, issues, external_publications = [], [], []
+        tenpu_client = PublicTenpuClient()
         retrieval_complete = False
         status, error, stage = "running", None, "retrieval"
         log_event("scan_started", run_id=str(run_id), company_id=company_id,
@@ -254,6 +271,7 @@ def run_scan(scanner, store, config, output_dir, today, scheduled=False, send_em
                 log_event("publication_started", run_id=str(run_id),
                           publication_id=row["publication_id"], attempts=row["attempts"])
                 diagnostics = []
+                processing_decision = "filtered_out"
                 try:
                     # Refresh incomplete metadata/doc lists before a retry, including old publications.
                     if row["attempts"]:
@@ -261,8 +279,18 @@ def run_scan(scanner, store, config, output_dir, today, scheduled=False, send_em
                         fingerprint = digest({"selection": selection_hash, "publication": payload})
                         store.save_publication(company_id, row["publication_id"], fingerprint, selection_hash, payload)
                         row.update(payload=payload, fingerprint=fingerprint)
-                    report = process_one(scanner, config, row, output_dir / "publications" / row["publication_id"])
+                    report = process_one(scanner, config, row, output_dir / "publications" / row["publication_id"], tenpu_client=tenpu_client)
+                    external_publications.extend(report.get("external_publications", []))
                     result, retry_reason = outcome(report)
+                    reasons = {event["reason"] for event in report["events"]}
+                    if reasons & {"mercell_access_denied", "tenpu_access_denied"}:
+                        processing_decision = "skipped_no_access"
+                    elif "tenpu_qualification_unmatched" in reasons:
+                        processing_decision = "skipped_qualification_unmatched"
+                    elif "external_platform_unsupported" in reasons:
+                        processing_decision = "skipped_unsupported_platform"
+                    elif "mercell_no_public_documents" in reasons:
+                        processing_decision = "skipped_no_public_documents"
                     if retry_reason:
                         diagnostics = [{key: event.get(key, "") for key in
                                         ("reason", "document_name", "document_type", "detail")}
@@ -280,7 +308,7 @@ def run_scan(scanner, store, config, output_dir, today, scheduled=False, send_em
                 else:
                     log_event("publication_complete", run_id=str(run_id),
                               publication_id=row["publication_id"],
-                              decision=result["analysis"]["decision"] if result else "filtered_out")
+                              decision=result["analysis"]["decision"] if result else processing_decision)
             (output_dir / "current_scan_results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
             remaining = store.unfinished_count(company_id, selection_hash)
             stage = "mail" if send_email else "report"
@@ -312,6 +340,10 @@ def run_scan(scanner, store, config, output_dir, today, scheduled=False, send_em
             store.finish_run(run_id, status, error)
             raise
         finally:
+            tenpu_client.close()
+            (output_dir / "external_publications.json").write_text(json.dumps({
+                "run_id": run_id, "publications": external_publications,
+            }, ensure_ascii=False, indent=2), encoding="utf-8")
             (output_dir / "database_run.json").write_text(json.dumps({
                 "run_id": run_id, "company_id": company_id, "window_from": str(start), "window_through": str(end),
                 "retrieval_complete": retrieval_complete, "processing_issues": issues,

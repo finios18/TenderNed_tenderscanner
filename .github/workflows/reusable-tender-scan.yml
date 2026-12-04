@@ -52,6 +52,10 @@ jobs:
           python-version: "3.11"
           enable-cache: true
       - run: uv sync --locked
+      - name: Install OCR engine and Dutch/English language data
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tesseract-ocr tesseract-ocr-nld tesseract-ocr-eng
       - name: Run offline tests
         run: uv run --locked python -m unittest discover -s tests -v
       - name: Validate company configuration
