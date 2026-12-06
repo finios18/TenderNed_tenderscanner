@@ -129,6 +129,11 @@ class PostgresTests(unittest.TestCase):
         payload = {"item": publication, "detail": {"aanbestedingNaam": "Test"}, "documents": []}
         result = {"status": "OK", "analysis": {"decision": "GO"}, "publication_id": "123"}
         with tempfile.TemporaryDirectory() as directory, \
+                patch.multiple(tender_scan,
+                               CPV_WHITELIST=tender_scan.CPV_WHITELIST,
+                               KEYWORDS=tender_scan.KEYWORDS,
+                               CONFIGURED_API_PARAMS=tender_scan.CONFIGURED_API_PARAMS,
+                               build_tender_analysis_prompt=tender_scan.build_tender_analysis_prompt), \
                 patch.object(database_scan, "retrieve_items", side_effect=lambda *args: iter([("123", publication)])), \
                 patch.object(database_scan, "metadata", return_value=payload), \
                 patch.object(database_scan, "process_one", return_value={"events": [], "results": [result]}) as processing:
