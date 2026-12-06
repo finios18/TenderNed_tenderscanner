@@ -156,7 +156,7 @@ class ProcessingTests(unittest.TestCase):
     def test_missing_documents_or_guide_are_reported_skips(self):
         for reason in ("no_documents_available", "no_leidraad",
                        "external_documents_required",
-                       "pdf_no_extractable_text", "docx_no_extractable_text"):
+                       "pdf_no_extractable_text", "docx_no_extractable_text", "empty_document"):
             with self.subTest(reason=reason):
                 report = {"events": [{"reason": reason}], "results": []}
                 self.assertEqual(db.outcome(report), (None, None))

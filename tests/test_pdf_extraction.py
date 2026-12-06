@@ -30,6 +30,22 @@ def pdf_bytes(with_text=False):
 
 
 class PdfExtractionTests(unittest.TestCase):
+    def test_zero_byte_documents_skip_parser_and_remove_stale_text(self):
+        for extension in ("pdf", "docx"):
+            with self.subTest(extension=extension), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / f"document.{extension}"
+                ocr_path = Path(str(path) + ".ocr.txt")
+                text_path = Path(str(path) + ".text.txt")
+                ocr_path.write_text("old OCR", encoding="utf-8")
+                text_path.write_text("old text", encoding="utf-8")
+                parser = Mock()
+                self.assertEqual(scanner.process_document_blob(
+                    b"", str(path), parser, text_output_path=str(text_path)), ("EMPTY", []))
+                parser.parse.assert_not_called()
+                self.assertEqual(path.stat().st_size, 0)
+                self.assertFalse(ocr_path.exists())
+                self.assertFalse(text_path.exists())
+
     def test_text_pdf_still_matches_keywords(self):
         ok, text = scanner.try_extract_pdf_text(pdf_bytes(with_text=True))
         self.assertTrue(ok)

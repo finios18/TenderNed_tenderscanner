@@ -157,7 +157,7 @@ def outcome(report):
                 "external_documents_required",
                 "mercell_no_public_documents", "external_platform_unsupported",
                 "tenpu_incomplete_documents",
-                "pdf_no_extractable_text", "docx_no_extractable_text"}
+                "pdf_no_extractable_text", "docx_no_extractable_text", "empty_document"}
     # An empty, successfully retrieved document list or an unmatched guide title
     # is a reported skip, not a technical failure that retrying can resolve.
     # Changed metadata/documents still trigger processing via the fingerprint.

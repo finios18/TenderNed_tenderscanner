@@ -1006,7 +1006,7 @@ def process_document_blob(pdf_bytes: bytes, save_as_path: str, pdf_parser: PdfPa
 
     Robuustheid:
     - Tekstextractie: max 60s; OCR: max 600s, in dezelfde bewaakte worker.
-    - Return status: OK | NO_TEXT | FAIL | TIMEOUT | OCR_FAIL | OCR_TIMEOUT
+    - Return status: OK | EMPTY | NO_TEXT | FAIL | TIMEOUT | OCR_FAIL | OCR_TIMEOUT
     """
     with open(save_as_path, "wb") as f:
         f.write(pdf_bytes)
@@ -1015,6 +1015,9 @@ def process_document_blob(pdf_bytes: bytes, save_as_path: str, pdf_parser: PdfPa
         os.remove(ocr_path)
     if text_output_path and os.path.exists(text_output_path):
         os.remove(text_output_path)
+
+    if not pdf_bytes:
+        return "EMPTY", []
 
     t0 = time.monotonic()
     ok_read, text, timed_out = pdf_parser.parse(pdf_bytes, label=label)
@@ -1327,7 +1330,9 @@ def scan_recent(days_back=DAYS_BACK_DEFAULT, max_pages=10, download_dir="recent_
                                 "text_path": text_path,
                                 "keyword_hits": hits,
                             })
-                            if status == "NO_TEXT":
+                            if status == "EMPTY":
+                                skip_document("empty_document", dname, document_type, "Leeg bestand (0 bytes); overgeslagen")
+                            elif status == "NO_TEXT":
                                 skip_document(f"{document_type}_no_extractable_text", dname, document_type,
                                               "Geen leesbare tekst; handmatige controle nodig")
                             elif status != "OK":
@@ -1342,6 +1347,8 @@ def scan_recent(days_back=DAYS_BACK_DEFAULT, max_pages=10, download_dir="recent_
                                     )
                                 else:
                                     print(f"     [{i}] {fn} → download: OK | lezen: OK | keywords: -")
+                            elif status == "EMPTY":
+                                print(f"     [{i}] {fn} - LEEG BESTAND (0 bytes); overgeslagen")
                             elif status == "NO_TEXT":
                                 print(f"     [{i}] {fn} → download: OK | lezen: GEEN TEKST (handmatige controle nodig)")
                             elif status == "TIMEOUT":
@@ -1428,7 +1435,9 @@ def scan_recent(days_back=DAYS_BACK_DEFAULT, max_pages=10, download_dir="recent_
                                         "text_path": save_as + ".text.txt" if tenpu_content is not None else None,
                                         "keyword_hits": hits,
                                     })
-                                    if status == "NO_TEXT":
+                                    if status == "EMPTY":
+                                        skip_document("empty_document", label, document_type, "Leeg bestand (0 bytes); overgeslagen")
+                                    elif status == "NO_TEXT":
                                         skip_document(f"{document_type}_no_extractable_text", label, document_type,
                                                       "Geen leesbare tekst; handmatige controle nodig")
                                     elif status != "OK":
@@ -1444,6 +1453,8 @@ def scan_recent(days_back=DAYS_BACK_DEFAULT, max_pages=10, download_dir="recent_
                                             )
                                         else:
                                             print(f"       [ZIP] {label} → download: OK | lezen: OK | keywords: -")
+                                    elif status == "EMPTY":
+                                        print(f"       [ZIP] {label} - LEEG BESTAND (0 bytes); overgeslagen")
                                     elif status == "NO_TEXT":
                                         print(f"       [ZIP] {label} → download: OK | lezen: GEEN TEKST (handmatige controle nodig)")
                                     elif status == "TIMEOUT":
