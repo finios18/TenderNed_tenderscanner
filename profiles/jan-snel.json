@@ -22,25 +22,25 @@
   },
   "filters": {
     "cpv_whitelist": [
-      "44211100",  # Modulaire verplaatsbare bouwelementen
-      "44211000",  # Prefabgebouwen
-      "44211110",  # Cabines
-      "45223800",  # Monteren en bouwen van prefabconstructies
-      "45100000",  # Bouwrijp maken van terreinen
-       "45214210",  # Bouwen van basisschool
-      "45211100",  # Werkzaamheden voor huizenbouw
-      "45300000",  # Installatiewerkzaamheden in de bouw
-      "45400000",  # Afwerking van gebouwen
-      "71220000",  # Maken van bouwkundige ontwerpen
-      "71320000",  # Technische ontwerpdiensten
-      "45212210",  # Bouwen van specifieke sportvoorzieningen
-      "45212200",  # Bouwen van sportfaciliteiten
-      "70111000",  # Projectontwikkeling voor woningen
-      "45000000",  # Bouwwerkzaamheden
-      "70333000",  # Huisvestingsdiensten
-      "70311000",  # Verhuur of verkoop van gebouwen voor bewoning
-      "45223810",  # Prefab-constructies
-      "45223820",  # Prefabeenheden en -onderdelen
+      "44211100",  
+      "44211000",  
+      "44211110",  
+      "45223800",  
+      "45100000",  
+      "45214210",  
+      "45211100",  
+      "45300000",  
+      "45400000",  
+      "71220000",  
+      "71320000", 
+      "45212210", 
+      "45212200",  
+      "70111000", 
+      "45000000",  
+      "70333000", 
+      "70311000",  
+      "45223810", 
+      "45223820",
     ],
     "keywords": [
     "modulair",
