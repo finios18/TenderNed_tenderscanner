@@ -58,7 +58,7 @@
     "zip_max_mb": 2048.0,
     "days": 2,
     "pages": 1000,
-    "analyze_openai": true
+    "analyze_openai": false
   },
   "prompt_file": "../prompts/jan-snel.txt",
   "schedule": {
