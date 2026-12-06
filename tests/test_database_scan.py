@@ -106,7 +106,7 @@ class ProcessingTests(unittest.TestCase):
     def test_oversized_zip_diagnostics_reach_console_and_artifact(self):
         config = load_config(ROOT / "profiles/jan-snel.json")
         config["scan"]["analyze_openai"] = False
-        self.assertEqual(config["scan"]["zip_max_mb"], 350.0)
+        self.assertEqual(config["scan"]["zip_max_mb"], 2048.0)
         store = Mock()
         store.company_lock.return_value = nullcontext()
         store.start_run.return_value = "test-run"
@@ -114,7 +114,7 @@ class ProcessingTests(unittest.TestCase):
         store.pending.return_value = [{"publication_id": "450963", "attempts": 0}]
         store.unfinished_count.return_value = 1
         report = {"events": [{"reason": "zip_too_large", "document_name": "Bijlage E",
-                              "document_type": "zip", "detail": "399.9 MB > 350.0 MB"},
+                              "document_type": "zip", "detail": "2399.9 MB > 2048.0 MB"},
                              {"reason": "no_content_keyword_match"}], "results": []}
         output = io.StringIO()
         with tempfile.TemporaryDirectory() as directory, patch.object(db, "apply_config"), \
@@ -126,8 +126,8 @@ class ProcessingTests(unittest.TestCase):
             artifact = json.loads((Path(directory) / "database_run.json").read_text(encoding="utf-8"))
         self.assertEqual(artifact["status"], "incomplete")
         self.assertEqual(artifact["stage"], "processing")
-        self.assertEqual(artifact["processing_issues"][0]["diagnostics"][0]["detail"], "399.9 MB > 350.0 MB")
-        self.assertIn("399.9 MB > 350.0 MB", output.getvalue())
+        self.assertEqual(artifact["processing_issues"][0]["diagnostics"][0]["detail"], "2399.9 MB > 2048.0 MB")
+        self.assertIn("2399.9 MB > 2048.0 MB", output.getvalue())
         self.assertIn("publication_retry_required", output.getvalue())
         self.assertIn("450963", output.getvalue())
         self.assertEqual(store.finish_run.call_args.args[2], artifact["error"])

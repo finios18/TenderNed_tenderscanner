@@ -36,9 +36,11 @@ HEADERS  = {"User-Agent": "tenderned-cpv-key/0.5 (+cli-zip)"}
 CONFIGURED_API_PARAMS = None
 
 # ==== Robustness settings ====
-# Netwerk: we willen nooit onbepaald wachten; per netwerk-operatie max ~60s.
+# API-verzoeken en documentdownloads hebben afzonderlijke wachttijden.
 NET_TIMEOUT_S = 60
 CONNECT_TIMEOUT_S = 10
+DOWNLOAD_TIMEOUT_S = 300
+DOWNLOAD_ATTEMPTS = 3
 
 # Parsing: harde cap per PDF.
 PDF_PARSE_TIMEOUT_S = 60
@@ -558,20 +560,29 @@ def fetch_documents(pub_id):
         return data
     return []
 
-def download_bytes(href, timeout=120):
-    """Download bytes met harde tijdslimiet. Errors leveren een Exception op die de caller afvangt.
-    We loggen daarnaast slow downloads, zodat je ziet waar het 'hangt'.
+def download_bytes(href, timeout=DOWNLOAD_TIMEOUT_S):
+    """Download met een read-timeout per poging, ook bij fouten in de response-body.
+
+    De read-timeout begrenst wachten op data, niet de totale overdrachtsduur.
+    Een afgebroken overdracht wordt opnieuw gestart; gedeeltelijke bytes vervallen.
     """
     url = href if href.startswith("http") else WEB_BASE + href
-    deadline = time.monotonic() + float(min(int(timeout), NET_TIMEOUT_S))
     t0 = time.monotonic()
-    r = SESSION.get(url, headers=HEADERS, timeout=_timeout_tuple(deadline))
-    status = r.status_code
-    if status == 404:
-        raise requests.exceptions.HTTPError(f"404 Not Found for url: {url}", response=r)
-    if status >= 400:
-        raise requests.exceptions.HTTPError(f"HTTP {status} for url: {url}", response=r)
-    blob = r.content
+    for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        try:
+            with SESSION.get(url, headers=HEADERS,
+                             timeout=(CONNECT_TIMEOUT_S, float(timeout))) as response:
+                response.raise_for_status()
+                blob = response.content
+            break
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError,
+                requests.exceptions.ChunkedEncodingError) as exc:
+            if attempt == DOWNLOAD_ATTEMPTS:
+                raise
+            delay = 0.8 * (2 ** (attempt - 1))
+            log(f"[DL RETRY] {url} (poging {attempt}/{DOWNLOAD_ATTEMPTS}, "
+                f"{type(exc).__name__}) opnieuw over {delay:.1f}s")
+            time.sleep(delay)
     dur = time.monotonic() - t0
     if dur >= SLOW_STEP_S and VERBOSE_STEPS:
         log(f"[SLOW DL] {_fmt_dur(dur)} {url} ({len(blob)/1024:.0f} KB)")

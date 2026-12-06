@@ -40,7 +40,7 @@
       "70333000", 
       "70311000",  
       "45223810", 
-      "45223820",
+      "45223820"
     ],
     "keywords": [
     "modulair",
@@ -51,11 +51,11 @@
     "tijdelijk",
     "semipermanent",
     "noodlokaal",
-    "noodlokalen",
+    "noodlokalen"
     ]
   },
   "scan": {
-    "zip_max_mb": 350.0,
+    "zip_max_mb": 2048.0,
     "days": 2,
     "pages": 1000,
     "analyze_openai": true
