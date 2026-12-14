@@ -1,0 +1,50 @@
+name: Managed Tender Scan
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/15 * * * *"
+
+permissions:
+  contents: read
+
+# One opt-in switch disables the old workflows and enables this scheduler.
+concurrency:
+  group: managed-tender-scheduler
+  cancel-in-progress: false
+
+jobs:
+  companies:
+    if: vars.MANAGED_SCANNER_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      companies: ${{ steps.list.outputs.companies }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.10.3"
+          python-version: "3.11"
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Read configured companies
+        id: list
+        env:
+          SCANNER_DATABASE_URL: ${{ secrets.SCANNER_DATABASE_URL }}
+        run: uv run --locked python managed_scan.py --list
+  scan:
+    needs: companies
+    if: needs.companies.outputs.companies != '[]'
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        company: ${{ fromJSON(needs.companies.outputs.companies) }}
+    uses: ./.github/workflows/reusable-tender-scan.yml
+    with:
+      # Only used by the legacy planning step; managed_scan reads the real config.
+      config: profiles/hob.json
+      environment: ${{ matrix.company }}
+      managed_company: ${{ matrix.company }}
+      use_database: true
+    secrets: inherit

@@ -21,6 +21,9 @@ on:
       check_database_only:
         type: boolean
         default: false
+      managed_company:
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -59,6 +62,7 @@ jobs:
       - name: Run offline tests
         run: uv run --locked python -m unittest discover -s tests -v
       - name: Validate company configuration
+        if: inputs.managed_company == ''
         env:
           SCAN_CONFIG: ${{ inputs.config }}
         run: uv run --locked python tender_scan.py --config "$SCAN_CONFIG" --validate-config
@@ -83,8 +87,11 @@ jobs:
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           MAIL_TO: ${{ secrets.MAIL_TO }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          MANAGED_COMPANY: ${{ inputs.managed_company }}
         run: |
-          if [ "$CHECK_DATABASE_ONLY" = "true" ]; then
+          if [ -n "$MANAGED_COMPANY" ]; then
+            uv run --locked python managed_scan.py --company "$MANAGED_COMPANY" --output-dir recent_downloads
+          elif [ "$CHECK_DATABASE_ONLY" = "true" ]; then
             uv run --locked python database_scan.py --config "$SCAN_CONFIG" --check-connection
           else
             uv run --locked python database_scan.py --config "$SCAN_CONFIG" --output-dir recent_downloads

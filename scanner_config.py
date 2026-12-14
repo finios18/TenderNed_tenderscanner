@@ -49,6 +49,13 @@ def string_list(value, name, allow_empty=True):
 def load_config(path):
     path = Path(path).resolve()
     config = json.loads(path.read_text(encoding="utf-8-sig"))
+    return validate_config(config, prompt_base=path.parent)
+
+
+def validate_config(config, prompt_base=None, prompt_text=None):
+    """Validate file and database configurations through the same rules."""
+    import copy
+    config = copy.deepcopy(config)
     if not isinstance(config, dict):
         raise ValueError("Configuratie moet een JSON-object zijn")
     unknown = set(config) - {"schema_version", "id", "api", "filters", "scan", "prompt_file", "schedule", "retrieval"}
@@ -126,7 +133,11 @@ def load_config(path):
     prompt = config.get("prompt_file")
     if not isinstance(prompt, str) or not prompt:
         raise ValueError("prompt_file: geef een pad relatief aan het configuratiebestand")
-    prompt_text = (path.parent / prompt).read_text(encoding="utf-8-sig").strip()
+    if prompt_text is None:
+        if prompt_base is None:
+            raise ValueError("Prompttekst ontbreekt")
+        prompt_text = (prompt_base / prompt).read_text(encoding="utf-8-sig")
+    prompt_text = prompt_text.strip()
     if not prompt_text:
         raise ValueError("Het promptbestand is leeg")
     config["_prompt_text"] = prompt_text

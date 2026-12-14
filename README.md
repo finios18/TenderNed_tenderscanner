@@ -1037,3 +1037,14 @@ This project is intended for procurement opportunity discovery and commercial te
 ## Why this exists
 
 This tool was built to automate the discovery and qualification of Dutch public-sector staffing and data-related tenders. It reduces the manual effort required to review hundreds of TenderNed publications by combining CPV filtering, document analysis, and AI-assisted qualification.
+## Bedrijven en planning beheren via de UI
+
+De website heeft een afgeschermde beheerpagina op `/beheer/` voor bedrijfsprofielen,
+planning, ophaalperiode, API-filters, CPV-codes, zoekwoorden, AI-criteria en e-mail.
+De centrale planner leest deze instellingen uit de database en verwerkt ook
+handmatige scanverzoeken. Alleen aangewezen beheerders kunnen dit aanpassen.
+
+Dit vereist eenmalige database-inrichting en activering; de bestaande workflows
+blijven actief totdat de centrale planner wordt ingeschakeld. Zie
+[inrichting en gebruik](database/MANAGED_SCANNER.md) voor de migratie, profielimport,
+beheerrechten, secrets en de omschakeling zonder dubbele geplande scans.

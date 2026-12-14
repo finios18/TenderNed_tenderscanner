@@ -71,4 +71,17 @@ describe.sequential("PostgreSQL: twee gebruikers, RLS en transacties",()=>{
     await asUser(A);const w=await workspace();await expect(save(w.profile,w.revision)).rejects.toThrow(/uitgeschakeld/);await db.exec("select public.request_account_deletion()");
     const {rows}=await db.query<{deletion_requested_at:string|null}>("select deletion_requested_at from public.profiles");expect(rows[0].deletion_requested_at).not.toBeNull();
   });
+  it("biedt afgeronde klantprofielen alleen aan een aangewezen scannerbeheerder aan",async()=>{
+    await db.exec("reset role");
+    await db.exec(await readFile(new URL("../../database/001_scanner.sql",import.meta.url),"utf8"));
+    await db.exec(await readFile(new URL("../../database/002_managed_settings.sql",import.meta.url),"utf8"));
+    await db.query("insert into scanner.admins values($1)",[A]);
+    await asUser(B);await expect(db.exec("select public.scanner_admin_customers()")).rejects.toThrow(/beheerders/);
+    await asUser(A);
+    const {rows}=await db.query<{exports:ReturnType<typeof scannerExport>[]}>("select public.scanner_admin_customers() exports");
+    expect(rows[0].exports).toHaveLength(1);
+    expect(rows[0].exports[0].customer_id).toBe(cidA);
+    expect(rows[0].exports[0].company.name).toBe("Fictieve Data BV");
+    expect(rows[0].exports[0].scanner_config.keywords).toEqual(["BI"]);
+  });
 });

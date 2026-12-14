@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   scan:
+    if: vars.MANAGED_SCANNER_ENABLED != 'true'
     uses: ./.github/workflows/reusable-tender-scan.yml
     with:
       config: profiles/hob.json

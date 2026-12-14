@@ -1,6 +1,8 @@
 node_modules/
 .next/
 .next-browser-tests/
+.next-managed-preview/
+.next-managed-build/
 out/
 .env*
 !.env.example

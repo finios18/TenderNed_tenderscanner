@@ -1,6 +1,56 @@
 import { test,expect,type Page } from "@playwright/test";
 import { emptyProfile,type Workspace } from "../../src/lib/validation/profile";
 import { cpvMetadata } from "../../src/lib/cpv";
+import { newScannerDefinition, type ScannerRow } from "../../src/lib/validation/scanner";
+
+test("beheer weigert toegang voor een gewone klant", async ({ page }) => {
+  await mockAccount(page);
+  await page.route("https://poc.supabase.co/rest/v1/rpc/scanner_admin_list", route => route.fulfill({ status: 403, json: { code: "42501", message: "Alleen voor beheerders" } }));
+  await page.goto("/beheer/");
+  await expect(page.getByRole("alert").filter({ hasText: "alleen toegankelijk voor beheerders" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Bedrijf toevoegen" })).toBeDisabled();
+  await expect(page.getByLabel("Bedrijfsnaam", { exact: true })).toHaveCount(0);
+});
+
+test("beheer bewaart instellingen, vraagt scans aan en past op mobiel", async ({ page }) => {
+  await mockAccount(page);
+  const definition = newScannerDefinition(); definition.name = "HoB"; definition.config.id = "hob";
+  definition.prompt = "Beoordeel data-inhuur. Geef uitsluitend JSON met decision GO, MAYBE of NO_GO.";
+  definition.config.filters = { cpv_whitelist: ["72000000"], keywords: ["python"] };
+  let row: ScannerRow = { company_id: "hob", definition, revision: 1, updated_at: "2026-12-13T07:00:00Z", requested_at: null, handled_at: null, retrieved_through: "2026-12-12", last_completed_day: "2026-12-13", latest_run: { status: "complete", started_at: "2026-12-13T07:00:00Z", window_from: "2026-12-04", window_through: "2026-12-12", github_url: "https://github.com/example/repo/actions/runs/1" } };
+  await page.route("https://poc.supabase.co/rest/v1/rpc/scanner_*", async route => {
+    const name = new URL(route.request().url()).pathname.split("/").at(-1);
+    if (name === "scanner_is_admin") return route.fulfill({ json: true });
+    if (name === "scanner_admin_health") return route.fulfill({ json: null });
+    if (name === "scanner_admin_list") return route.fulfill({ json: [row] });
+    if (name === "scanner_admin_save") {
+      const body = route.request().postDataJSON(); expect(body.expected_revision).toBe(row.revision);
+      row = { ...row, definition: body.definition, revision: row.revision + 1 };
+      return route.fulfill({ json: null });
+    }
+    if (name === "scanner_admin_request") { row.requested_at = new Date().toISOString(); return route.fulfill({ json: null }); }
+    return route.fulfill({ json: [] });
+  });
+  await page.goto("/beheer/");
+  await expect(page.getByRole("link", { name: "Beheer", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /^HoB/ }).click();
+  await page.getByLabel("Geplande scans aan", { exact: true }).check();
+  await page.getByRole("combobox", { name: "Frequentie", exact: true }).selectOption("3");
+  await page.getByLabel("Vanaf tijdstip", { exact: true }).fill("09:30");
+  await page.getByLabel(/^Zoekwoorden · één per regel/).fill("python\ndata governance");
+  await expect(page.getByRole("button", { name: "Scan aanvragen", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Instellingen opslaan", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Instellingen opgeslagen");
+  expect(row.definition.config.schedule.interval_days).toBe(3);
+  expect(row.definition.run_time).toBe("09:30");
+  expect(row.definition.config.filters.keywords).toEqual(["python", "data governance"]);
+  await page.getByRole("button", { name: "Scan aanvragen", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Scan aangevraagd");
+  await page.screenshot({ path: "test-results/scanner-admin-desktop.png", fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator("body")).toHaveJSProperty("scrollWidth", 390);
+  await page.screenshot({ path: "test-results/scanner-admin-mobile.png", fullPage: true });
+});
 
 test("extension-injected body attributes do not cause hydration warnings",async({page,baseURL})=>{
   const errors:string[]=[];
