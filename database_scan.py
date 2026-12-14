@@ -49,7 +49,8 @@ def selection_digest(config, scanner):
                    "model": config["scan"].get("openai_model", scanner.OPENAI_MODEL_DEFAULT),
                    "ai": config["scan"]["analyze_openai"],
                    "zip_max_mb": config["scan"]["zip_max_mb"], "nested": config["scan"]["zip_follow_nested"],
-                   "lead_document_keywords": scanner.AANBESTEDING_KEYWORDS, "processor_version": 1})
+                   "lead_document_keywords": scanner.AANBESTEDING_KEYWORDS,
+                   "processor_version": 1 if config["scan"]["analyze_openai"] else 2})
 
 
 def retrieval_window(first_date, retrieved_through, overlap_days, today):
@@ -146,7 +147,7 @@ def metadata(scanner, publication_id, item):
     return {"item": item, "detail": detail, "documents": documents}
 
 
-def outcome(report):
+def outcome(report, ai_enabled=True):
     reasons = {event["reason"] for event in report["events"]}
     if reasons & {"mercell_access_denied", "tenpu_access_denied", "tenpu_qualification_unmatched"}:
         # A partial document set must not produce an assessment or a retry loop.
@@ -165,6 +166,11 @@ def outcome(report):
     incomplete = reasons - terminal
     if incomplete:
         return None, ", ".join(sorted(incomplete))
+    if not ai_enabled and report.get("filter_matches"):
+        result = report["filter_matches"][0]
+        if result.get("status") != "FILTER_MATCH" or not result.get("matched_cpv_codes") or not result.get("keyword_hits"):
+            return None, "Ongeldig filterresultaat"
+        return result, None
     results = report["results"]
     if results:
         result = results[0]
@@ -201,17 +207,17 @@ def smtp_settings():
     return port
 
 
-def deliver_mail(store, batch, output_dir, github_url):
+def deliver_mail(store, batch, output_dir, github_url, ai_enabled=True):
     port = smtp_settings()
-    report = create_mail_report(batch["results"], output_dir, github_url)
+    report = create_mail_report(batch["results"], output_dir, github_url, ai_enabled=ai_enabled)
     message = EmailMessage()
     message["Subject"] = report["subject"]
     message["From"] = os.environ["SMTP_USERNAME"]
     message["To"] = batch["recipient"]
     message["Message-ID"] = f"<tenderscanner-{batch['batch_id']}@tenderscanner.local>"
     message.set_content((Path(output_dir) / "mail_summary.txt").read_text(encoding="utf-8"))
-    attachment = Path(output_dir) / "GO-aanbestedingen.html"
-    if attachment.exists():
+    attachment = Path(report["attachments"]) if report["attachments"] else None
+    if attachment is not None:
         message.add_attachment(attachment.read_bytes(), maintype="text", subtype="html", filename=attachment.name)
     context = create_default_context()
     factory = smtplib.SMTP_SSL if port == 465 else smtplib.SMTP
@@ -281,7 +287,7 @@ def run_scan(scanner, store, config, output_dir, today, scheduled=False, send_em
                         row.update(payload=payload, fingerprint=fingerprint)
                     report = process_one(scanner, config, row, output_dir / "publications" / row["publication_id"], tenpu_client=tenpu_client)
                     external_publications.extend(report.get("external_publications", []))
-                    result, retry_reason = outcome(report)
+                    result, retry_reason = outcome(report, ai_enabled=config["scan"]["analyze_openai"])
                     reasons = {event["reason"] for event in report["events"]}
                     if reasons & {"mercell_access_denied", "tenpu_access_denied"}:
                         processing_decision = "skipped_no_access"
@@ -308,7 +314,8 @@ def run_scan(scanner, store, config, output_dir, today, scheduled=False, send_em
                 else:
                     log_event("publication_complete", run_id=str(run_id),
                               publication_id=row["publication_id"],
-                              decision=result["analysis"]["decision"] if result else processing_decision)
+                              decision=("filter_match_not_ai_assessed" if result.get("status") == "FILTER_MATCH"
+                                        else result["analysis"]["decision"]) if result else processing_decision)
             (output_dir / "current_scan_results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
             remaining = store.unfinished_count(company_id, selection_hash)
             stage = "mail" if send_email else "report"
@@ -316,11 +323,11 @@ def run_scan(scanner, store, config, output_dir, today, scheduled=False, send_em
                 # Prepared batches from earlier attempts are sent before new batches.
                 # At most one batch per execution; remaining queued GO's are picked up next run.
                 batch = store.prepare_mail(company_id, selection_hash, os.environ["MAIL_TO"])
-                deliver_mail(store, batch, output_dir, github_url)
+                deliver_mail(store, batch, output_dir, github_url, ai_enabled=config["scan"]["analyze_openai"])
                 if store.outstanding_mail_count(company_id, selection_hash):
-                    raise IncompleteScan("Er staan nog GO-resultaten klaar voor een volgende mailbatch")
+                    raise IncompleteScan("Er staan nog resultaten klaar voor een volgende mailbatch")
             else:
-                create_mail_report(results, output_dir, github_url)
+                create_mail_report(results, output_dir, github_url, ai_enabled=config["scan"]["analyze_openai"])
             if remaining:
                 stage = "processing"
                 raise IncompleteScan(f"{remaining} publicaties wachten op herverwerking; "

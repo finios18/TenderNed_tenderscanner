@@ -157,7 +157,8 @@ class Store:
                 WHERE company_id=%s AND publication_id=%s AND fingerprint=%s
             """, ("retry" if retry_reason else "complete", Jsonb(result), retry_reason,
                   row["company_id"], row["publication_id"], row["fingerprint"]))
-            if not retry_reason and result and result.get("analysis", {}).get("decision") == "GO":
+            if not retry_reason and result and (result.get("analysis", {}).get("decision") == "GO"
+                                               or result.get("status") == "FILTER_MATCH"):
                 self.connection.execute("""
                     INSERT INTO scanner.notifications(company_id,publication_id,fingerprint,selection_hash,result)
                     VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING

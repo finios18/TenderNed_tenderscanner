@@ -83,6 +83,24 @@ een websitebuild. Voor lokaal bekijken: `pnpm dev` vanuit `tender-scanner-web`.
 - Nieuwe bedrijven beginnen met planning en mail uit. Maak het bijbehorende
   Environment aan en controleer de secrets voordat je planning/AI/mail aanzet.
 
+## E-mail met en zonder AI
+
+Met AI aan blijft de bestaande `GO-aanbestedingen.html`-samenvatting gelden:
+alleen nieuwe GO-beoordelingen worden meegestuurd. Met AI uit bevat de mail
+`Aanbestedingen-door-filters.html`: nieuwe publicaties die zowel de CPV- als de
+zoekwoordfilter passeren, met opdrachtgever, publicatiedatum, beschikbare deadline,
+passende CPV-codes, gevonden zoekwoorden en een TenderNed-link. Deze krijgen
+expliciet het label **Niet door AI beoordeeld**, zonder GO-oordeel. Een herkende
+leidraad is voor dit filteroverzicht niet vereist. Technische fouten blijven in
+de databasevariant wachten op herverwerking.
+
+Beide soorten resultaten gebruiken de bestaande mailwachtrij, deduplicatie en
+herhaalpogingen. Bij nul nieuwe resultaten wordt een melding zonder HTML-bijlage
+verstuurd. Deze uitbreiding vereist geen nieuwe databasemigratie. Bij de eerste
+scan zonder AI na deze update worden eerdere publicaties vanaf de ingestelde
+eerste publicatiedatum opnieuw verwerkt om ook eerder overgeslagen filtermatches
+te kunnen vastleggen. De AI-route behoudt zijn bestaande selectieversie.
+
 ## Terugschakelen
 
 Pauzeer zo nodig de lopende managed workflow. Zet `MANAGED_SCANNER_ENABLED` op

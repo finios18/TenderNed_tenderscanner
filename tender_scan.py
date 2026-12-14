@@ -1125,6 +1125,7 @@ def scan_recent(days_back=DAYS_BACK_DEFAULT, max_pages=10, download_dir="recent_
     selected_leidraden = []
     supporting_doc_candidates_by_publication = {}
     openai_results_by_publication = {}
+    filter_matches = []
     publications_without_leidraad = []
     external_publications = []
     processed = 0
@@ -1529,6 +1530,17 @@ def scan_recent(days_back=DAYS_BACK_DEFAULT, max_pages=10, download_dir="recent_
 
                 if any_keyword:
                     matched_publications[pid] = naam
+                    if not analyze_openai:
+                        filter_matches.append({
+                            "status": "FILTER_MATCH", "publication_id": str(pid),
+                            "publication_title": naam, "organisation": org,
+                            "publication_date": str(pdt or ""),
+                            "submission_deadline": detail.get("sluitingsDatum") or it.get("sluitingsDatum"),
+                            "cpv_codes": cpv_all_display,
+                            "matched_cpv_codes": sorted(cpv_all_match & CPV_WHITELIST),
+                            "keyword_hits": list(dict.fromkeys(web_keyword_hits + [
+                                hit for doc in downloaded_documents for hit in doc["keyword_hits"]])),
+                        })
 
                     # Pas NU, na CPV én keyword-hit, zoeken we de leidraad.
                     # Zo stuur je later alleen dure OpenAI-analyse op aanbestedingen die al door beide filters zijn.
@@ -1651,7 +1663,8 @@ def scan_recent(days_back=DAYS_BACK_DEFAULT, max_pages=10, download_dir="recent_
 
     # Alleen resultaten van deze run: oude GO-mappen mogen niet opnieuw worden gemaild.
     with open(os.path.join(download_dir, "current_scan_results.json"), "w", encoding="utf-8") as f:
-        json.dump(list(openai_results_by_publication.values()), f, ensure_ascii=False, indent=2)
+        json.dump(list(openai_results_by_publication.values()) if analyze_openai else filter_matches,
+                  f, ensure_ascii=False, indent=2)
 
     report_path = os.path.join(download_dir, "overgeslagen_zonder_leidraad.json")
     with open(report_path, "w", encoding="utf-8") as f:
@@ -1734,7 +1747,7 @@ def scan_recent(days_back=DAYS_BACK_DEFAULT, max_pages=10, download_dir="recent_
             print("- ❌ Geen GO's gegeven door OpenAI.")
 
 
-    return {"results": list(openai_results_by_publication.values()), "events": list(SKIP_EVENTS),
+    return {"results": list(openai_results_by_publication.values()), "filter_matches": filter_matches, "events": list(SKIP_EVENTS),
             "external_publications": external_publications}
 
 

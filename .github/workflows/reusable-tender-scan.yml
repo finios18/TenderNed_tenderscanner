@@ -100,9 +100,11 @@ jobs:
         if: ${{ !inputs.use_database }}
         id: mail_summary
         env:
+          SCAN_CONFIG: ${{ inputs.config }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: >-
           uv run --locked python go_mail_report.py
+          --config "$SCAN_CONFIG"
           --results recent_downloads/current_scan_results.json
           --output_dir recent_downloads --run_url "$RUN_URL"
       - name: Upload results

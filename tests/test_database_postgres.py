@@ -82,6 +82,19 @@ class PostgresTests(unittest.TestCase):
         self.assertIsNone(state["last_completed_day"])
         self.assertEqual(self.store.pending(self.company, "config2"), [])
 
+    def test_filter_matches_are_queued_once_and_only_for_the_current_selection(self):
+        self.save()
+        row = self.store.pending(self.company, "config1")[0]
+        result = {"status": "FILTER_MATCH", "publication_id": "123",
+                  "matched_cpv_codes": ["79620000"], "keyword_hits": ["python"]}
+        self.store.save_processing(row, result)
+        self.store.save_processing(row, result)
+        batch = self.store.prepare_mail(self.company, "config1", "test@example.test")
+        self.assertEqual(batch["results"], [result])
+        self.store.mail_status(batch["batch_id"], "sent")
+        self.assertEqual(self.store.prepare_mail(self.company, "config1", "test@example.test")["results"], [])
+        self.assertEqual(self.store.prepare_mail(self.company, "config2", "test@example.test")["results"], [])
+
     def test_session_lock_prevents_two_workers(self):
         other = psycopg.connect(os.environ["TEST_SCANNER_ADMIN_URL"], autocommit=True, row_factory=dict_row)
         try:

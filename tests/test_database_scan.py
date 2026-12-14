@@ -186,6 +186,7 @@ class ProcessingTests(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertTrue(db.run_scan(Mock(), store, config, directory, date(2026, 12, 4)))
             artifact = json.loads((Path(directory) / "database_run.json").read_text(encoding="utf-8"))
+            self.assertIn("niet door AI beoordeeld", (Path(directory) / "mail_summary.txt").read_text(encoding="utf-8"))
         self.assertEqual(artifact["status"], "complete")
         self.assertEqual(artifact["processing_issues"], [])
         self.assertEqual(store.save_processing.call_count, 2)
@@ -261,3 +262,47 @@ class ProcessingTests(unittest.TestCase):
             with self.assertRaises(TimeoutError):
                 db.deliver_mail(store, batch, directory, "")
             store.mail_status.assert_called_once_with("123", "sending")
+
+    def test_smtp_mail_for_disabled_ai_contains_explanation_and_no_attachment(self):
+        store = Mock()
+        smtp = Mock()
+        smtp.send_message.return_value = {}
+        smtp.__enter__ = Mock(return_value=smtp)
+        smtp.__exit__ = Mock(return_value=False)
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+            "SMTP_SERVER": "smtp.test", "SMTP_PORT": "465", "SMTP_USERNAME": "scanner@example.test",
+            "SMTP_PASSWORD": "test", "MAIL_TO": "customer@example.test"}), patch.object(db.smtplib, "SMTP_SSL", return_value=smtp):
+            batch = {"batch_id": "123", "recipient": "customer@example.test", "results": []}
+            db.deliver_mail(store, batch, directory, "", ai_enabled=False)
+            message = smtp.send_message.call_args.args[0]
+            self.assertEqual(message["Subject"], "TenderNed: 0 aanbestedingen door filters - niet door AI beoordeeld")
+            self.assertIn("niet door AI beoordeeld", message.get_content())
+            self.assertEqual(list(message.iter_attachments()), [])
+
+    def test_filter_match_without_guide_is_accepted_only_without_ai_and_without_failures(self):
+        match = {"status": "FILTER_MATCH", "matched_cpv_codes": ["79620000"], "keyword_hits": ["python"]}
+        report = {"results": [], "filter_matches": [match], "events": [{"reason": "no_leidraad"}]}
+        self.assertEqual(db.outcome(report, ai_enabled=False), (match, None))
+        self.assertEqual(db.outcome(report, ai_enabled=True), (None, None))
+        report["events"].append({"reason": "pdf_timeout"})
+        self.assertEqual(db.outcome(report, ai_enabled=False), (None, "pdf_timeout"))
+        report["events"] = [{"reason": "tenpu_access_denied"}]
+        self.assertEqual(db.outcome(report, ai_enabled=False), (None, None))
+
+    def test_smtp_filter_overview_is_attached(self):
+        smtp = Mock()
+        smtp.send_message.return_value = {}
+        smtp.__enter__ = Mock(return_value=smtp)
+        smtp.__exit__ = Mock(return_value=False)
+        match = {"status": "FILTER_MATCH", "publication_id": "123", "publication_title": "Data-inhuur",
+                 "matched_cpv_codes": ["79620000"], "keyword_hits": ["python"]}
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+            "SMTP_SERVER": "smtp.test", "SMTP_PORT": "465", "SMTP_USERNAME": "scanner@example.test",
+            "SMTP_PASSWORD": "test", "MAIL_TO": "customer@example.test"}), patch.object(db.smtplib, "SMTP_SSL", return_value=smtp):
+            db.deliver_mail(Mock(), {"batch_id": "123", "recipient": "customer@example.test", "results": [match]},
+                            directory, "", ai_enabled=False)
+            message = smtp.send_message.call_args.args[0]
+            attachments = list(message.iter_attachments())
+            self.assertEqual(len(attachments), 1)
+            self.assertEqual(attachments[0].get_filename(), "Aanbestedingen-door-filters.html")
+            self.assertIn("Niet door AI beoordeeld", attachments[0].get_content())
