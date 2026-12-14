@@ -154,7 +154,7 @@ class ProcessingTests(unittest.TestCase):
         self.assertEqual(db.outcome(report), (None, None))
 
     def test_missing_documents_or_guide_are_reported_skips(self):
-        for reason in ("no_documents_available", "no_leidraad",
+        for reason in ("no_documents_available", "no_leidraad", "zip_no_supported_documents",
                        "external_documents_required",
                        "pdf_no_extractable_text", "docx_no_extractable_text", "empty_document"):
             with self.subTest(reason=reason):
@@ -162,7 +162,8 @@ class ProcessingTests(unittest.TestCase):
                 self.assertEqual(db.outcome(report), (None, None))
                 # Never turn failed retrieval/parsing into a successful skip.
                 for failure in ("api_timeout", "api_http_error", "pdf_timeout", "pdf_unreadable",
-                                "pdf_ocr_failed", "pdf_ocr_timeout"):
+                                "pdf_ocr_failed", "pdf_ocr_timeout", "missing_download_link",
+                                "zip_invalid", "zip_download_or_processing_failed", "zip_too_large"):
                     with self.subTest(failure=failure):
                         failed = {"events": report["events"] + [{"reason": failure}], "results": []}
                         self.assertEqual(db.outcome(failed), (None, failure))
@@ -174,11 +175,10 @@ class ProcessingTests(unittest.TestCase):
         store.company_lock.return_value = nullcontext()
         store.start_run.return_value = "test-run"
         store.company.return_value = {"retrieved_through": None, "last_completed_day": None}
-        store.pending.return_value = [{"publication_id": "1", "attempts": 0},
-                                      {"publication_id": "2", "attempts": 0}]
+        store.pending.return_value = [{"publication_id": str(i), "attempts": 0} for i in range(1, 4)]
         store.unfinished_count.return_value = 0
         reports = [{"events": [{"reason": reason}], "results": []}
-                   for reason in ("no_documents_available", "no_leidraad")]
+                   for reason in ("no_documents_available", "no_leidraad", "zip_no_supported_documents")]
         with tempfile.TemporaryDirectory() as directory, patch.object(db, "apply_config"), \
                 patch.object(db, "selection_digest", return_value="config"), \
                 patch.object(db, "retrieve_items", return_value=iter([])), \
@@ -189,10 +189,35 @@ class ProcessingTests(unittest.TestCase):
             self.assertIn("niet door AI beoordeeld", (Path(directory) / "mail_summary.txt").read_text(encoding="utf-8"))
         self.assertEqual(artifact["status"], "complete")
         self.assertEqual(artifact["processing_issues"], [])
-        self.assertEqual(store.save_processing.call_count, 2)
+        self.assertEqual(store.save_processing.call_count, 3)
         for call in store.save_processing.call_args_list:
             self.assertEqual(call.args[1:], (None, None))
         store.complete_day.assert_called_once_with("hob", date(2026, 12, 4))
+
+    def test_zip_failures_still_fail_scan_alongside_unsupported_zip(self):
+        for failure in ("zip_invalid", "zip_download_or_processing_failed", "missing_download_link"):
+            with self.subTest(failure=failure):
+                config = load_config(ROOT / "profiles/jan-snel.json")
+                store = Mock()
+                store.company_lock.return_value = nullcontext()
+                store.start_run.return_value = "test-run"
+                store.company.return_value = {"retrieved_through": None, "last_completed_day": None}
+                store.pending.return_value = [{"publication_id": "453616", "attempts": 0}]
+                store.unfinished_count.return_value = 1
+                report = {"events": [{"reason": "zip_no_supported_documents"}, {"reason": failure}],
+                          "results": []}
+                with tempfile.TemporaryDirectory() as directory, patch.object(db, "apply_config"), \
+                        patch.object(db, "selection_digest", return_value="config"), \
+                        patch.object(db, "retrieve_items", return_value=iter([])), \
+                        patch.object(db, "process_one", return_value=report), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    with self.assertRaises(db.IncompleteScan):
+                        db.run_scan(Mock(), store, config, directory, date(2026, 12, 14))
+                    artifact = json.loads((Path(directory) / "database_run.json").read_text(encoding="utf-8"))
+                self.assertEqual(artifact["status"], "incomplete")
+                self.assertEqual(artifact["processing_issues"][0]["reason"], failure)
+                self.assertEqual(store.save_processing.call_args.args[1:], (None, failure))
+                store.complete_day.assert_not_called()
 
     def test_invalid_ai_decision_is_retried(self):
         report = {"events": [], "results": [{"status": "OK", "analysis": {"decision": "unknown"}}]}

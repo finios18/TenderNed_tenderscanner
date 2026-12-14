@@ -1520,7 +1520,7 @@ def scan_recent(days_back=DAYS_BACK_DEFAULT, max_pages=10, download_dir="recent_
                     continue
 
                 if tenpu_content is not None and any(
-                        event["publication_id"] == str(pid) and event["reason"] not in {"unsupported_document_type", "nested_zip_disabled"}
+                        event["publication_id"] == str(pid) and event["reason"] not in {"unsupported_document_type", "nested_zip_disabled", "zip_no_supported_documents"}
                         for event in SKIP_EVENTS):
                     record_skip("tenpu_incomplete_documents", pid, naam, org,
                                 detail="Tenpu-bronnen niet volledig gelezen; geen AI-oordeel op gedeeltelijke inhoud")

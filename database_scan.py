@@ -153,7 +153,7 @@ def outcome(report, ai_enabled=True):
         # A partial document set must not produce an assessment or a retry loop.
         return None, None
     terminal = {"cpv_no_match", "no_content_keyword_match", "unsupported_document_type",
-                "nested_zip_disabled", "openai_no_go", "openai_maybe", "openai_disabled",
+                "nested_zip_disabled", "zip_no_supported_documents", "openai_no_go", "openai_maybe", "openai_disabled",
                 "no_documents_available", "no_leidraad",
                 "external_documents_required",
                 "mercell_no_public_documents", "external_platform_unsupported",
