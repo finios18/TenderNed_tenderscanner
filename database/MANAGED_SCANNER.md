@@ -84,6 +84,52 @@ een websitebuild. Voor lokaal bekijken: `pnpm dev` vanuit `tender-scanner-web`.
 - Nieuwe bedrijven beginnen met planning en mail uit. Maak het bijbehorende
   Environment aan en controleer de secrets voordat je planning/AI/mail aanzet.
 
+## Handmatig starten vanuit GitHub
+
+Met **Scan aanvragen** zet je in de beheeromgeving een verzoek klaar voor het
+geselecteerde bedrijf. Je kunt op de volgende twee-uurscontrole wachten of de
+planner direct laten kijken:
+
+1. Open je repository in GitHub en ga naar **Actions → Managed Tender Scan**.
+2. Klik op **Run workflow**, selecteer de standaardbranch (hier `main`) en
+   bevestig met **Run workflow**.
+3. Open de uitvoering om de voortgang te volgen. Klik na afloop in de
+   beheeromgeving op **Status vernieuwen**.
+
+Deze handmatige start controleert **alle bedrijven in de beheeromgeving**, maar
+forceert geen scan voor ieder bedrijf. Er starten alleen scans voor bedrijven
+met een openstaand scanverzoek, of met een ingeschakelde planning waarvan het
+ingestelde tijdstip is bereikt en de geplande scan nog niet succesvol is afgerond.
+Andere bedrijven die aan de beurt zijn kunnen dus tegelijk met jouw aangevraagde
+scan worden uitgevoerd. Een openstaand verzoek mag ook bij gepauzeerde planning
+worden uitgevoerd en gebruikt de opgeslagen AI- en e-mailinstellingen.
+
+`MANAGED_SCANNER_ENABLED` moet hiervoor op `true` staan. De oude workflows
+**Jan Snel Tender Scan**, **Weekly Tender Scan** en **Company Tender Scan** slaan
+hun scan dan over, ook bij handmatig starten. **Scanner Tests** kan bij
+codewijzigingen blijven draaien; die workflow scant geen echte aanbestedingen en
+verstuurt geen aanbestedingsmails. De lokale website en je computer hoeven voor
+de GitHub-scans niet aan te blijven.
+
+## Nieuw bedrijf toevoegen
+
+1. Laat de klant registreren, het e-mailadres bevestigen en het zoekprofiel afronden.
+2. Open als beheerder **Bedrijf toevoegen → Klantprofiel overnemen →
+   Klantprofielen ophalen**. Selecteer de klant en neem het profiel over in concept.
+3. Kies vóór de eerste opslag een vaste bedrijfs-ID, bijvoorbeeld `voorbeeld-bv`.
+   Controleer planning, eerste publicatiedatum, CPV-codes, zoekwoorden,
+   beoordelingscriteria en ontvanger. Sla de instellingen op.
+4. Maak in GitHub onder **Settings → Environments** een Environment met exact
+   dezelfde naam als de bedrijfs-ID. De bestaande repository-secrets kunnen
+   worden gebruikt als het bedrijf dezelfde database-, AI- en SMTP-voorzieningen gebruikt.
+5. Vraag een testscan aan. Voor direct ophalen moet de eerste publicatiedatum
+   uiterlijk gisteren zijn. Controleer de uitvoering en test daarna de mailkeuze.
+6. Schakel de gewenste automatische planning en e-mailverzending in en sla op.
+
+Voor een nieuw bedrijf zijn geen extra workflowbestanden of codewijzigingen nodig.
+Latere klantwijzigingen neem je opnieuw over en sla je op; ze veranderen de
+scannerconfiguratie niet automatisch.
+
 ## E-mail met en zonder AI
 
 Met AI aan blijft de bestaande `GO-aanbestedingen.html`-samenvatting gelden:

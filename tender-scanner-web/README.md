@@ -1,8 +1,13 @@
-# Tenderprofiel — afzonderlijke SaaS-PoC
+# Tenderprofiel — website en scannerbeheer
 
 Nederlandstalige website voor aanmelding en onboarding voor een gepersonaliseerde
-TenderNed-scanner. Dit project voert de Python-scanner **niet** uit. De naam
-Tenderprofiel en alle voorbeeldopdrachten zijn vervangbare pilotinhoud.
+TenderNed-scanner, met een afgeschermde beheeromgeving op `/beheer/`. De website
+slaat uitvoerbare bedrijfsinstellingen en scanverzoeken op in Supabase; GitHub
+Actions voert de Python-scanner uit. De naam Tenderprofiel en de
+voorbeeldopdrachten zijn vervangbare pilotinhoud.
+
+Zie de [centrale beheerhandleiding](../database/MANAGED_SCANNER.md) voor de
+eenmalige activering, nieuwe bedrijven, planning, handmatige scans en e-mails.
 
 ## Snel starten op Windows
 
@@ -12,25 +17,30 @@ Installeer [Node.js 22 LTS of nieuwer](https://nodejs.org/) en
 ```powershell
 cd C:\Users\finza\Documents\tenderscan_HoB\tender-scanner-web
 pnpm install --frozen-lockfile
-Copy-Item .env.example .env.local
+if (-not (Test-Path .env.local)) { Copy-Item .env.example .env.local }
 # Vul .env.local met de publieke project-URL en publishable/anon key uit Supabase.
 pnpm dev
 ```
+
+Als pnpm niet apart is geïnstalleerd, kun je na installatie van Node.js de
+opdrachten uitvoeren met `npx.cmd --yes pnpm@11.25.0` in plaats van `pnpm`,
+bijvoorbeeld `npx.cmd --yes pnpm@11.25.0 dev`. Open na installatie van Node.js
+een nieuw PowerShell-venster zodat de opdrachten beschikbaar zijn.
 
 Open http://127.0.0.1:3000. Zonder Supabase-configuratie werken de publieke pagina's;
 accountacties tonen expliciet dat de omgeving nog niet is aangesloten. Er worden
 geen accounts of opslag gesimuleerd in de echte applicatie.
 
-Dit is een eigen projectmap met eigen dependencies en lockfile. De bovenliggende
-Python-bestanden zijn niet gewijzigd. Voor een geheel aparte GitHub-repository:
-kopieer alleen de inhoud van deze map (zonder node_modules, .next, out, .env.local
-en testresultaten) naar een nieuwe directory en voer daar `git init` uit. De
-website vereist geen uv; uv blijft voor de bestaande Python-scanner.
+De website heeft een eigen projectmap met eigen dependencies en lockfile. De
+Python-scanner, database-inrichting en workflows staan in de bovenliggende
+repository. Houd die samen beschikbaar voor de geïntegreerde beheerroute. De
+website vereist geen uv; de Python-scanner gebruikt uv in GitHub Actions.
 
 ## Supabase inrichten
 
-1. Maak in [Supabase](https://supabase.com/dashboard) een **Free** project aan.
-   Kies bij voorkeur een EU-regio voor deze Nederlandse pilot. Bewaar het
+1. Open in [Supabase](https://supabase.com/dashboard) het project van de bestaande
+   scanner. Website en scannerbeheer moeten dezelfde database gebruiken.
+   Maak alleen voor een volledig nieuwe installatie een project aan. Bewaar het
    databasewachtwoord buiten Git.
 2. Open SQL Editor en voer het volledige bestand
    `supabase/migrations/202611190001_initial.sql` één keer uit. Het is een
@@ -73,6 +83,15 @@ Controleer de verbinding met `pnpm check:connection`. Deze alleen-lezen controle
 verifieert de publieke sleutel, e-mailinstellingen en anonieme toegangsweigeringen
 voor de acht tabellen en vier RPC's. Hij maakt geen account aan en verstuurt
 geen mail. Succes bewijst nog niet dat inloggen en opslaan als gebruiker werken.
+Deze controle vervangt ook geen test van de nieuwe beheer-RPC's en scanneruitvoering.
+
+Voor scannerbeheer zijn daarnaast `../database/001_scanner.sql` en
+`../database/002_managed_settings.sql` nodig, plus een geverifieerd account in
+`scanner.admins`. Geef in GitHub `MANAGED_SCANNER_ENABLED` de waarde `true` om
+de centrale planner te activeren. Volg hiervoor de
+[eenmalige activering](../database/MANAGED_SCANNER.md#eenmalige-activering).
+Voer reeds toegepaste migraties niet opnieuw uit. Houd het schema `scanner`
+privé; de browser gebruikt alleen de beveiligde beheer-RPC's.
 
 Je kunt migraties ook met de [Supabase CLI](https://supabase.com/docs/guides/cli)
 beheren. De Dashboard SQL Editor-route vereist lokaal geen Docker. Voor een
@@ -96,6 +115,12 @@ De geautomatiseerde PostgreSQL-tests gebruiken PGlite en vereisen geen Docker.
 - Eigen gegevensdownload en database-export voor de beheerder.
 - Verwijderverzoek via het dashboard, handmatig af te handelen.
 - Optimistische revisiecontrole en transactionele opslag van alle lijsten.
+- Beheer van meerdere scannerbedrijven, planning, ophaalperiode, filters,
+  AI-criteria en e-mailinstellingen via `/beheer/`.
+- Overnemen van afgeronde klantprofielen als bewerkbaar scannerconcept.
+- Scanverzoeken, uitvoeringsstatus en links naar GitHub-uitvoeringslogs.
+- GitHub-scans met HTML-mail voor GO-resultaten bij AI aan, of voor
+  filtermatches met het label **Niet door AI beoordeeld** bij AI uit.
 
 Alleen bedrijfsnaam, bedrijfsomschrijving en ontvangstadres zijn nodig voor
 afronding. Concepten mogen leeg zijn. Bewaar met **Tussentijds opslaan** of
@@ -119,10 +144,32 @@ De export is nu versie 3. Een exacte selectie exporteert één basiscode; een
 selectie inclusief onderliggende codes exporteert alle betreffende basiscodes
 expliciet, zodat de bestaande scanner ze exact kan matchen.
 
-Er is bewust geen custom adminpaneel en geen service-role key op de website.
-Gebruik Supabase Table Editor: companies → search_profiles → keywords/cpv_codes/
-historical_tenders en subscriptions. De beheerder is een vertrouwde database-
-beheerder; beperk wie je toegang tot het Supabase-project geeft.
+De beheerpagina `/beheer/` is alleen toegankelijk voor aangewezen, geverifieerde
+beheerders. Zij kunnen bedrijfsinstellingen opslaan, klantprofielen overnemen en
+scans aanvragen. De website bevat geen service-role key; de database controleert
+de beheerrechten bij iedere beheer-RPC. Abonnementen en proefperioden worden nog
+via Supabase Table Editor of SQL Editor beheerd.
+
+De planner controleert iedere twee uur welke bedrijven een openstaand verzoek
+hebben of volgens hun ingeschakelde planning aan de beurt zijn. **Scan aanvragen**
+zet een verzoek klaar, ook bij gepauzeerde planning. Voor eerder oppakken kun je
+in GitHub **Actions → Managed Tender Scan → Run workflow → main → Run workflow**
+gebruiken. Ook deze handmatige start controleert alle bedrijven en start alleen
+openstaande verzoeken en verschuldigde geplande scans; andere bedrijven kunnen
+dus tegelijk worden opgepakt. Reeds succesvol afgeronde geplande scans worden
+overgeslagen. AI en mail volgen de opgeslagen instellingen per bedrijf.
+
+Zolang `MANAGED_SCANNER_ENABLED=true` blijven de oude bedrijfsworkflows hun scan
+overslaan. Technische tests kunnen wel blijven draaien. Je computer en de lokale
+website hoeven voor automatische scans niet aan te blijven. Zie de
+[volledige gebruiksuitleg](../database/MANAGED_SCANNER.md#dagelijks-gebruik).
+
+Voor nieuwe klanten neem je het afgeronde profiel over in een nieuw
+scannerbedrijf en maak je een GitHub Environment met dezelfde bedrijfs-ID aan.
+Dit vereist geen nieuwe workflow of codewijziging. De overname is een kopie:
+latere klantwijzigingen worden pas actief na opnieuw overnemen en opslaan.
+
+De volgende SQL-query's blijven beschikbaar voor databasebeheer en losse exports.
 
 Zoek bedrijf en status:
 
@@ -143,10 +190,13 @@ select jsonb_pretty(public.admin_export_config('BEDRIJFS-UUID'::uuid)) as config
 
 Kopieer de inhoud van de `configuration`-cel naar een UTF-8 `.json`-bestand.
 Gebruik niet zonder controle de CSV-exportknop: die exporteert een CSV-wrapper,
-geen zelfstandig JSON-document. De exportfunctie is niet uitvoerbaar voor
-ingelogde gebruikers of anon. `docs/example-config.json` bevat uitsluitend fictie.
-Zie [exportcontract](docs/export.md). De Python-scanner leest dit nog niet
-automatisch: gebruik de gegevens om de scanner en workflow handmatig in te richten.
+geen zelfstandig JSON-document. De exportfunctie is niet rechtstreeks uitvoerbaar
+voor ingelogde gebruikers of anon; de beheeromgeving gebruikt een afzonderlijke
+RPC met beheercontrole om klantprofielen over te nemen.
+`docs/example-config.json` bevat uitsluitend fictie. Zie [exportcontract](docs/export.md).
+Een losse export is niet het uitvoerbare scannerprofiel: neem het klantprofiel
+in `/beheer/` over, controleer de instellingen en sla op. De centrale planner
+leest vervolgens de opgeslagen scannerconfiguratie uit de database.
 
 ## Proefperiode handmatig activeren
 
@@ -172,6 +222,10 @@ Er is geen automatische activering, verlopen-job, betaling of verlenging. Het
 dashboard benoemt een verstreken einddatum ook als de beheerder de status nog
 niet naar expired heeft gezet. Zelf aanvullen na indiening start de proef niet
 opnieuw. Een disabled gebruiker kan eigen data lezen en verwijdering aanvragen.
+Abonnementsstatus en scannerplanning staan los van elkaar. Zet voor het stoppen
+van scans ook **Geplande scans aan** uit in `/beheer/` en controleer eventuele
+openstaande verzoeken; een bestaand scanverzoek kan ondanks gepauzeerde planning
+nog worden uitgevoerd.
 
 Verwijderverzoeken bekijken:
 
@@ -182,8 +236,10 @@ where deletion_requested_at is not null;
 
 Handel het verzoek af via Authentication → Users → Delete user. Foreign keys
 verwijderen het gekoppelde bedrijfsprofiel en de lijsten mee. Verwijder ook
-eventuele handmatige exports/scannerconfiguraties buiten deze app. De app
-registreert alleen het verzoek en belooft geen onmiddellijke verwijdering.
+eventuele handmatige exports en de afzonderlijke scannerinstellingen en
+scangegevens. Die zijn niet automatisch gekoppeld aan het klantaccount voor
+verwijdering. Handel eerst lopende scans en openstaande scanverzoeken af. De app
+registreert alleen het verwijderverzoek en belooft geen onmiddellijke verwijdering.
 
 ## Kwaliteitscontroles
 
@@ -228,12 +284,11 @@ is geen OpenNext/Workers-runtime nodig.
 7. Test de volledige aanmelding met twee aparte gebruikers en twee browsers.
    Controleer ook de securityheaders uit `public/_headers` op de echte host.
 
-Cloudflare Free: 500 builds/maand, 20.000 bestanden en 25 MiB per bestand op het
-moment van onderzoek. Supabase Free: 500 MB database, 50.000 MAU, 5 GB egress,
-maximaal twee actieve gratis projecten; inactieve projecten kunnen na een week
-pauzeren. Voor deze 5–20 persoons-PoC is dat naar verwachting voldoende, geen
-garantie voor toekomstige limieten. Eigen domein/SMTP kunnen eigen kosten hebben;
-deze zijn niet aangemaakt. [Actuele bronnen en keuzes](docs/architecture.md).
+Controleer de actuele limieten en kosten van Cloudflare, Supabase, GitHub Actions,
+OpenAI en je SMTP-provider voordat je de capaciteit plant. Ook controles zonder
+bedrijfsscan verbruiken GitHub Actions-rekentijd; documenten in artifacts gebruiken
+opslag. De limieten in [de architectuurnotities](docs/architecture.md) zijn een
+momentopname van het eerdere onderzoek, geen garantie voor de huidige capaciteit.
 
 ## Problemen oplossen
 
@@ -251,13 +306,24 @@ deze zijn niet aangemaakt. [Actuele bronnen en keuzes](docs/architecture.md).
   en min/max-bedragen. De transactie rolt bij een fout volledig terug.
 - **Uitgeschakeld**: de beheerder moet de status wijzigen; gebruikers kunnen dit
   niet omzeilen door een andere ID in een API-verzoek te zetten.
+- **Geen toegang tot Beheer**: controleer of het geverifieerde account in
+  `scanner.admins` staat. Gebruik de gebruikers-UUID uit Authentication → Users
+  (of `companies.owner_user_id`), niet de bedrijfs-UUID uit `companies.id`.
+- **Scan aangevraagd maar nog niet gestart**: wacht op de twee-uurscontrole of
+  start Managed Tender Scan handmatig in GitHub. Controleer de repository-variable
+  `MANAGED_SCANNER_ENABLED=true` en de laatste plannercontroledatum in de UI.
+- **Andere bedrijven starten mee**: een handmatige planneruitvoering verwerkt
+  ook andere openstaande verzoeken en bedrijven die volgens hun planning aan de beurt zijn.
 - **Build faalt onder een beperkte Windows-sandbox**: voer lokaal `pnpm build`
   uit in een normale terminal. Bij een lokale Turbopack-bug is
   `pnpm exec next build --webpack` een alternatief.
 
 ## Bewust buiten scope
 
-Geen scannerintegratie, GitHub Actions-generatie, AI, documentdownloads,
-historie-analyse, betalingen, automatische rapportmails, adminwebapp of meerdere
-medewerkers per bedrijf. De huidige scannerrepository en workflows zijn niet
-aangepast door deze PoC. Er is niets gepubliceerd en geen externe resource gemaakt.
+Geen betalingen, automatische abonnementsactivering of -beëindiging,
+historie-analyse of meerdere medewerkers per klantbedrijf. De browser voert geen
+Python-scans uit en beheert geen GitHub-secrets of Environments. Maak die
+Environments eenmalig aan in GitHub. Scannerintegratie, AI-beoordeling,
+documentverwerking en automatische rapportmails verlopen via de centrale
+GitHub-workflow en de gedeelde database. Een lokale codewijziging publiceert
+de website niet en voert geen databasemigratie uit; die stappen blijven afzonderlijk.
