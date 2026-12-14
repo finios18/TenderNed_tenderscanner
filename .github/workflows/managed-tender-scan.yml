@@ -3,7 +3,7 @@ name: Managed Tender Scan
 on:
   workflow_dispatch:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "15 */2 * * *"
 
 permissions:
   contents: read

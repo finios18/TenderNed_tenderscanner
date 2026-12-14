@@ -56,8 +56,9 @@ een websitebuild. Voor lokaal bekijken: `pnpm dev` vanuit `tender-scanner-web`.
 
 - Kies een bedrijf op `/beheer/`, pas de velden aan en klik **Instellingen opslaan**.
   De bedrijfs-ID is na aanmaken vast; de bedrijfsnaam blijft aanpasbaar.
-- De planner controleert ieder kwartier. Het gekozen tijdstip is een ondergrens
-  in `Europe/Amsterdam`, inclusief zomer-/wintertijd. GitHub kan vertraagd starten.
+- De planner controleert iedere twee uur. Het gekozen tijdstip is een ondergrens
+  in `Europe/Amsterdam`, inclusief zomer-/wintertijd. Een scan kan daardoor tot
+  ongeveer twee uur later starten, plus eventuele vertraging bij GitHub.
   Alleen bedrijven die aan de beurt zijn worden als scanjob gestart.
 - Interval en eerste scandag bepalen de geplande dagen. Gemiste scandagen worden
   ingehaald zonder het vaste ritme te verschuiven. Vandaag wordt pas vanaf morgen

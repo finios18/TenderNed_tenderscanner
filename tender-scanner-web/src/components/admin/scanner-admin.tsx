@@ -109,7 +109,7 @@ export function ScannerAdmin() {
           <strong>{row.definition.name}</strong><span>{row.definition.config.schedule.enabled ? `Iedere ${row.definition.config.schedule.interval_days} dag(en) · ${row.definition.run_time}` : "Planning gepauzeerd"}</span>
           <span>{row.latest_run ? statusNames[row.latest_run.status] ?? row.latest_run.status : "Nog niet gescand"}{row.requested_at && (!row.handled_at || row.requested_at > row.handled_at) ? " · Scan aangevraagd" : ""}</span>
         </button>)}
-        <p className="scanner-hint">Tijden zijn Nederlandse tijd. De planner controleert ieder kwartier; de werkelijke start kan later zijn.</p>
+        <p className="scanner-hint">Tijden zijn Nederlandse tijd. De planner controleert iedere twee uur; de werkelijke start kan later zijn.</p>
       </aside>
       <div>{!draft ? <section className="panel"><h2>Kies een bedrijf</h2><p>Open de instellingen of voeg een nieuw bedrijf toe.</p></section> : <form onSubmit={save}>
         <fieldset disabled={busy} className="scanner-fieldset">
@@ -151,7 +151,7 @@ export function ScannerAdmin() {
         </fieldset>
         {selected && <section className="panel scanner-status"><h2>Laatste uitvoering</h2><dl className="summary-dl"><dt>Status</dt><dd>{latest?.latest_run ? statusNames[latest.latest_run.status] ?? latest.latest_run.status : "Nog niet uitgevoerd"}</dd><dt>Gestart</dt><dd>{latest?.latest_run ? localTime(latest.latest_run.started_at) : "—"}</dd><dt>Scanperiode</dt><dd>{latest?.latest_run ? `${latest.latest_run.window_from} t/m ${latest.latest_run.window_through}` : "—"}</dd><dt>Opgehaald t/m</dt><dd>{latest?.retrieved_through ?? "—"}</dd><dt>Laatst afgeronde scandag</dt><dd>{latest?.last_completed_day ?? "—"}</dd></dl>
           {latest?.latest_run && /^https:\/\/github\.com\//.test(latest.latest_run.github_url) && <p><a href={latest.latest_run.github_url} target="_blank" rel="noreferrer">Bekijk uitvoeringslog en eventuele fouten</a></p>}
-          <button type="button" className="button secondary" disabled={busy || dirty} onClick={request}>Scan aanvragen</button><p className="scanner-hint">Gebruikt de opgeslagen instellingen en mag ook bij gepauzeerde planning. Wordt uitgevoerd zodra de centrale planner actief is; doorgaans bij een volgende kwartiercontrole.</p>
+          <button type="button" className="button secondary" disabled={busy || dirty} onClick={request}>Scan aanvragen</button><p className="scanner-hint">Gebruikt de opgeslagen instellingen en mag ook bij gepauzeerde planning. Wordt uitgevoerd zodra de centrale planner actief is, bij een volgende controle iedere twee uur. Handmatig starten van Managed Tender Scan in GitHub pakt het verzoek eerder op.</p>
         </section>}
       </form>}</div>
     </div>}
